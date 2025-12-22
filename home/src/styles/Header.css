@@ -1,0 +1,50 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  backdrop-filter: blur(8px);
+  background: rgba(7, 10, 18, 0.65);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.header-container {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 18px 24px;
+}
+
+.header-content {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.header-title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #f4f6fb;
+  letter-spacing: -0.01em;
+}
+
+.header-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+  color: rgba(244, 246, 251, 0.7);
+}
+
+.header-badge {
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: 999px;
+  background: linear-gradient(120deg, #2bd1ff, #6e7dff);
+  color: #0c1021;
+  box-shadow: 0 8px 24px rgba(110, 125, 255, 0.3);
+}
