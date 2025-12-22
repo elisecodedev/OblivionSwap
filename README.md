@@ -1,110 +1,227 @@
-# FHEVM Hardhat Template
+# OblivionSwap
 
-A Hardhat-based template for developing Fully Homomorphic Encryption (FHE) enabled Solidity smart contracts using the
-FHEVM protocol by Zama.
+OblivionSwap is a fixed-rate ETH → cUSDT swap that keeps balances encrypted on-chain using Zama FHEVM. Users can swap
+ETH at a constant 1 ETH = 2,500 cUSDT rate, view an encrypted balance handle, and decrypt the clear balance on demand
+through the Zama relayer.
 
-## Quick Start
+## At a glance
 
-For detailed instructions see:
-[FHEVM Hardhat Quick Start Tutorial](https://docs.zama.ai/protocol/solidity-guides/getting-started/quick-start-tutorial)
+- Fixed price swap: 1 ETH = 2,500 cUSDT (cUSDT has 6 decimals)
+- Confidential balances: encrypted in the ERC7984 token contract
+- User-controlled decryption: relayer flow via EIP-712 signatures
+- Sepolia deployment flow with Hardhat + hardhat-deploy
+- Frontend uses viem for reads and ethers for writes (no Tailwind, no frontend env vars)
+
+## Why this project exists
+
+**Problem**: Most swaps expose balances and trade history directly on-chain, making it trivial to track portfolio size
+and activity. Even when the swap price is fixed, users still reveal sensitive information just by interacting with the
+contract.
+
+**Solution**: OblivionSwap mints an encrypted ERC7984 token (cUSDT) when a user swaps ETH. Balances remain encrypted on
+chain, and only the user (with explicit signatures) can request decryption via the Zama relayer when needed.
+
+## Advantages
+
+- **Privacy by default**: balances are encrypted on-chain, not merely hidden in the UI.
+- **Predictable pricing**: fixed exchange rate simplifies UX and removes slippage.
+- **Simple contract surface**: two public swap entrypoints plus a pure quote function.
+- **Explicit trust boundaries**: only the swap contract can mint cUSDT (minter role).
+- **Clear separation of reads/writes**: viem handles reads; ethers handles transactions.
+- **Frontend configuration is explicit**: contract addresses and ABIs are set in code, not environment variables.
+
+## What gets built
+
+### Smart contracts
+
+- **ConfidentialUSDT** (`contracts/ConfidentialUSDT.sol`)
+  - ERC7984-based token with encrypted balances.
+  - Uses Zama FHE library to mint encrypted `euint64` values.
+  - Owner-managed `minter` role; only the minter can call `mint`.
+- **OblivionSwap** (`contracts/OblivionSwap.sol`)
+  - Accepts ETH and mints cUSDT at a constant rate.
+  - Functions:
+    - `swap()` for self-minting
+    - `swapTo(address recipient)` for minting to another address
+    - `quoteEthToCusdt(uint256 ethAmountWei)` for deterministic price quotes
+  - Owner-only `withdraw` to move collected ETH.
+
+### Frontend
+
+- **Location**: `home/`
+- **Framework**: React + Vite
+- **Wallet**: RainbowKit + wagmi
+- **Reads**: viem (via wagmi hooks)
+- **Writes**: ethers v6
+- **Relayer**: Zama relayer flow to decrypt the confidential balance
+- **No frontend env vars**: addresses and ABIs live in `home/src/config/contracts.ts`
+- **No Tailwind**: custom CSS only
+
+## How it works
+
+### Swap flow
+
+1. User enters an ETH amount and optional recipient.
+2. UI computes the fixed output: `ethWei * 2,500 * 10^6 / 10^18`.
+3. Transaction calls `swap()` or `swapTo(recipient)` on `OblivionSwap`.
+4. `OblivionSwap` mints `cUSDT` by calling `ConfidentialUSDT.mint`.
+5. The balance is stored encrypted on-chain.
+
+### Decryption flow (frontend)
+
+1. UI reads the encrypted balance handle with `confidentialBalanceOf` (viem).
+2. User signs an EIP-712 payload to authorize decryption.
+3. Zama relayer returns the clear balance to the client.
+4. UI formats the `cUSDT` value with 6 decimals.
+
+## Fixed-rate economics
+
+- **Rate**: `1 ETH = 2,500 cUSDT`
+- **Decimals**: cUSDT uses 6 decimals, so `1 ETH → 2,500,000,000` base units.
+- **Mint bound**: cUSDT mint amount fits into `uint64` to match encrypted type.
+
+## Project structure
+
+```
+OblivionSwap/
+├── contracts/                 # Solidity contracts
+│   ├── ConfidentialUSDT.sol   # ERC7984 encrypted token
+│   └── OblivionSwap.sol       # Fixed-rate swap
+├── deploy/                    # Hardhat deploy scripts
+├── tasks/                     # Custom Hardhat tasks
+├── test/                      # Contract tests
+├── deployments/               # Deployment artifacts (ABI source)
+├── home/                      # Frontend (React + Vite)
+└── hardhat.config.ts          # Hardhat configuration
+```
+
+## Tech stack
+
+### Smart contract stack
+
+- Solidity `0.8.27`
+- Hardhat + hardhat-deploy
+- Zama FHEVM Solidity SDK
+- OpenZeppelin ERC7984 confidential token
+- TypeChain (ethers v6)
+
+### Frontend stack
+
+- React + Vite
+- wagmi + viem (reads)
+- ethers v6 (writes)
+- RainbowKit (wallet UI)
+- Zama relayer SDK
+
+## Local development
 
 ### Prerequisites
 
-- **Node.js**: Version 20 or higher
-- **npm or yarn/pnpm**: Package manager
+- Node.js 20+
+- npm
 
-### Installation
+### Install dependencies
 
-1. **Install dependencies**
+```bash
+npm install
+```
 
+### Compile
+
+```bash
+npm run compile
+```
+
+### Test (local FHEVM mock)
+
+```bash
+npm run test
+```
+
+### Run tasks
+
+```bash
+npx hardhat task:swap-info
+npx hardhat task:swap-quote --eth 0.1
+npx hardhat task:swap --eth 0.1
+npx hardhat task:cusdt-balance --account 0x...
+```
+
+## Deployment flow (required order)
+
+1. **Start a local node** (optional, for local testing)
    ```bash
-   npm install
-   ```
-
-2. **Set up environment variables**
-
-   ```bash
-   npx hardhat vars set MNEMONIC
-
-   # Set your Infura API key for network access
-   npx hardhat vars set INFURA_API_KEY
-
-   # Optional: Set Etherscan API key for contract verification
-   npx hardhat vars set ETHERSCAN_API_KEY
-   ```
-
-3. **Compile and test**
-
-   ```bash
-   npm run compile
-   npm run test
-   ```
-
-4. **Deploy to local network**
-
-   ```bash
-   # Start a local FHEVM-ready node
    npx hardhat node
-   # Deploy to local network
+   ```
+2. **Deploy locally**
+   ```bash
    npx hardhat deploy --network localhost
    ```
-
-5. **Deploy to Sepolia Testnet**
-
+3. **Run tasks and tests** (must pass before Sepolia)
    ```bash
-   # Deploy to Sepolia
+   npm run test
+   npx hardhat task:swap-quote --eth 0.1
+   ```
+4. **Configure secrets for Sepolia**
+   - `.env`: `INFURA_API_KEY` (required) and `PRIVATE_KEY` (required; hex string without 0x)
+   - Hardhat vars (optional): `npx hardhat vars set ETHERSCAN_API_KEY`
+5. **Deploy to Sepolia**
+   ```bash
    npx hardhat deploy --network sepolia
-   # Verify contract on Etherscan
-   npx hardhat verify --network sepolia <CONTRACT_ADDRESS>
    ```
 
-6. **Test on Sepolia Testnet**
+## Frontend setup
 
+1. Install dependencies
    ```bash
-   # Once deployed, you can run a simple test on Sepolia.
-   npx hardhat test --network sepolia
+   cd home
+   npm install
+   ```
+2. Copy contract addresses and ABIs
+   - Open `deployments/sepolia/ConfidentialUSDT.json`
+   - Copy its ABI into `home/src/config/contracts.ts` (`CONFIDENTIAL_USDT_ABI`)
+   - Open `deployments/sepolia/OblivionSwap.json`
+   - Copy its ABI into `home/src/config/contracts.ts` (`OBLIVION_SWAP_ABI`)
+   - Set `CONFIDENTIAL_USDT_ADDRESS` and `OBLIVION_SWAP_ADDRESS`
+3. Start the app
+   ```bash
+   npm run dev
    ```
 
-## 📁 Project Structure
+## Contract notes
 
-```
-fhevm-hardhat-template/
-├── contracts/           # Smart contract source files
-│   └── FHECounter.sol   # Example FHE counter contract
-├── deploy/              # Deployment scripts
-├── tasks/               # Hardhat custom tasks
-├── test/                # Test files
-├── hardhat.config.ts    # Hardhat configuration
-└── package.json         # Dependencies and scripts
-```
+- `ConfidentialUSDT` enforces minting via a single minter (set to `OblivionSwap` in `deploy/02_deploy_oblivion_swap.ts`).
+- `OblivionSwap` checks for zero values and bounds mint amounts to `uint64`.
+- Owner can withdraw ETH collected in the swap contract.
 
-## 📜 Available Scripts
+## Frontend behavior
 
-| Script             | Description              |
-| ------------------ | ------------------------ |
-| `npm run compile`  | Compile all contracts    |
-| `npm run test`     | Run all tests            |
-| `npm run coverage` | Generate coverage report |
-| `npm run lint`     | Run linting checks       |
-| `npm run clean`    | Clean build artifacts    |
+- Reads: `confidentialBalanceOf` via wagmi/viem.
+- Writes: `swap` and `swapTo` via ethers.
+- Decryption: Zama relayer with EIP-712 signature.
+- No frontend environment variables; configuration lives in code.
 
-## 📚 Documentation
+## Problems solved
 
-- [FHEVM Documentation](https://docs.zama.ai/fhevm)
-- [FHEVM Hardhat Setup Guide](https://docs.zama.ai/protocol/solidity-guides/getting-started/setup)
-- [FHEVM Testing Guide](https://docs.zama.ai/protocol/solidity-guides/development-guide/hardhat/write_test)
-- [FHEVM Hardhat Plugin](https://docs.zama.ai/protocol/solidity-guides/development-guide/hardhat)
+- **On-chain privacy leakage**: balances remain encrypted until the user decrypts them.
+- **Unpredictable swap output**: fixed rate removes slippage and pricing ambiguity.
+- **Complex user flow**: UI guides swap and decryption with clear status updates.
 
-## 📄 License
+## Known limitations
 
-This project is licensed under the BSD-3-Clause-Clear License. See the [LICENSE](LICENSE) file for details.
+- Fixed rate; does not reflect market price.
+- ETH liquidity is limited to what the contract holds.
+- cUSDT is a demo confidential token, not a stablecoin collateral.
+- Decryption requires the relayer to be reachable.
 
-## 🆘 Support
+## Future roadmap
 
-- **GitHub Issues**: [Report bugs or request features](https://github.com/zama-ai/fhevm/issues)
-- **Documentation**: [FHEVM Docs](https://docs.zama.ai)
-- **Community**: [Zama Discord](https://discord.gg/zama)
+- Variable pricing or oracle-driven rate updates.
+- Multiple token pairs and configurable swap routes.
+- UI support for transferring cUSDT confidentially.
+- Improved analytics for encrypted activity without leaking user data.
+- Optional on-chain governance for minter/owner controls.
 
----
+## License
 
-**Built with ❤️ by the Zama team**
+BSD-3-Clause-Clear. See `LICENSE`.
